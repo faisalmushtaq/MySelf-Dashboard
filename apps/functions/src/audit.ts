@@ -40,7 +40,9 @@ export type AuditAction =
   | "release.registered"
   /** MySelf Studio's copy of a version failed its checks, so nothing is read through it (docs/11). */
   | "release.refused"
-  | "survey.provenance_exported";
+  | "survey.provenance_exported"
+  /** A sitting was withdrawn on the day and deleted from the survey's database (survey D-109); its summary, review and notes went with it. */
+  | "session.withdrawn";
 
 export interface AuditEntry {
   action: AuditAction;

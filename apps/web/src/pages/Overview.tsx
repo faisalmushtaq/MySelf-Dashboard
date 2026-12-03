@@ -140,6 +140,14 @@ export default function Overview() {
               sub={m.latestResponseAt ? dateTime(m.latestResponseAt) : undefined}
               definition="The latest answer recorded on any device in these filters (device clock). The server's latest receipt is in the tooltip of 'Data updated' in the header."
             />
+            {data!.withdrawn && data!.withdrawn.count > 0 ? (
+              <Metric
+                label="Withdrawn on the day"
+                value={int(data!.withdrawn.count)}
+                sub={data!.withdrawn.latestAt ? `Latest ${relative(data!.withdrawn.latestAt)}` : undefined}
+                definition="Sittings a researcher deleted on the iPad because the participant asked for their answers to be removed. The answers are gone, so these are not in any other figure, table or export, and the filters do not apply to them. Someone who withdrew and later took part again is counted here once and in the other figures as a normal sitting."
+              />
+            ) : null}
             <Metric label="Data last refreshed" value={relative(data!.freshness.lastSummaryAt)} sub={`Figures calculated ${relative(a.computedAt)}`} definition="When the dashboard last summarised a session from the survey database, and when these figures were computed." />
             <Metric
               label="Active published version"

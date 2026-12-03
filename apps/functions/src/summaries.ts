@@ -2,6 +2,7 @@ import { buildSummary, RULES_VERSION, type SessionSummary } from "@myself-dashbo
 import { FieldValue } from "firebase-admin/firestore";
 import * as logger from "firebase-functions/logger";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
+import { audit } from "./audit.js";
 import { dash, REGION, research } from "./env.js";
 import { dpaths, spaths } from "./paths.js";
 import { resolveRelease } from "./releases.js";
@@ -53,6 +54,24 @@ export async function removeSummary(study: string, sessionId: string): Promise<v
   await dash().doc(dpaths.summary(study, sessionId)).set({ sessionId, deleted: true, _ts: FieldValue.serverTimestamp() });
 }
 
+/**
+ * What researchers wrote about a sitting goes when the sitting does: a review
+ * and its notes are about one person's answers, and a withdrawal that left
+ * them behind would have left something of the participant behind.
+ */
+export async function removeReview(study: string, sessionId: string): Promise<number> {
+  const db = dash();
+  const notes = await db.collection(dpaths.notes(study, sessionId)).listDocuments();
+  for (const note of notes) await note.delete();
+  await db.doc(dpaths.review(study, sessionId)).delete();
+  return notes.length;
+}
+
+/** Whether the survey recorded that deletion as a withdrawal on the day (its stub exists). */
+async function withdrawnOnTheDay(study: string, sessionId: string): Promise<boolean> {
+  return (await research().doc(spaths.withdrawal(study, sessionId)).get()).exists;
+}
+
 /** Enough of an id from a path to recognise it in a log, never a paragraph of it. */
 const clip = (s: string) => (s.length > 48 ? `${s.slice(0, 45)}…` : s);
 
@@ -71,6 +90,10 @@ export async function onSitting(rawStudy: string, sessionId: string, after: Reco
   const study = found.study;
   if (!after) {
     await removeSummary(study, sessionId);
+    const notes = await removeReview(study, sessionId);
+    if (await withdrawnOnTheDay(study, sessionId)) {
+      await audit({ action: "session.withdrawn", actorUid: null, actorEmail: null, actorRole: null, target: { type: "session", id: sessionId }, detail: { how: "researcher_on_the_day", notesRemoved: notes }, study });
+    }
     logger.info("summary removed after the sitting was deleted from the survey database", { study, sessionId });
     return "removed";
   }

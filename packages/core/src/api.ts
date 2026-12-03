@@ -236,9 +236,17 @@ export interface Freshness {
   rulesVersion: string | null;
 }
 
+/** Sittings withdrawn on the day and deleted (survey D-109): how many, and when the latest was. Never filtered: they have no answers to filter by. */
+export interface WithdrawnCount {
+  count: number;
+  latestAt: string | null;
+}
+
 export interface AnalyticsResponse {
   analytics: Analytics;
   freshness: Freshness;
+  /** Absent from a backend older than the withdrawal count. */
+  withdrawn?: WithdrawnCount;
   releases: ReleaseMetaView[];
   activeReleaseHash: string | null;
 }
