@@ -16,8 +16,8 @@ import { researcherViewFigures, unknownToStudy } from "@myself-dashboard/core/su
 import { Timestamp } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { requireStudyActor } from "../authz.js";
-import { dash } from "../env.js";
-import { dpaths } from "../paths.js";
+import { dash, research } from "../env.js";
+import { dpaths, spaths } from "../paths.js";
 import { allReleaseIndexes, releaseIndex, releaseList } from "../releases.js";
 import { currentRows } from "../store.js";
 import { loadStudyDataset } from "../studyData.js";
@@ -28,12 +28,15 @@ export const getAnalytics = onCall({ ...callableOptions, memory: "1GiB" }, async
   const actor = await requireStudyActor(request);
   const filters = sanitiseFilters((request.data as Record<string, unknown> | undefined)?.["filters"]);
   const now = new Date();
-  const [{ rows, summaries }, releases, metas, freshSnap] = await Promise.all([
+  const [{ rows, summaries }, releases, metas, freshSnap, withdrawnSnap] = await Promise.all([
     currentRows(actor.study, now),
     allReleaseIndexes(actor.study),
     releaseList(actor.study),
     dash().doc(dpaths.freshness(actor.study)).get(),
+    // Stubs only: a count and a time, nothing of what was answered (survey D-109).
+    research().collection(spaths.withdrawals(actor.study)).select("withdrawnAt").get(),
   ]);
+  const withdrawnTimes = withdrawnSnap.docs.map((d) => d.get("withdrawnAt")).filter((t): t is string => typeof t === "string").sort();
   const ctx = { now, timeZone: actor.policy.timeZone };
   const filtered = rows.filter(makePredicate(filters, ctx));
   const analytics = computeAnalytics(filtered, { ...ctx, range: rangeFor(filters, ctx), releases });
@@ -46,6 +49,7 @@ export const getAnalytics = onCall({ ...callableOptions, memory: "1GiB" }, async
       summaryCount: summaries.size,
       rulesVersion: typeof f["rulesVersion"] === "string" ? (f["rulesVersion"] as string) : null,
     },
+    withdrawn: { count: withdrawnSnap.size, latestAt: withdrawnTimes.at(-1) ?? null },
     releases: metas.map(releaseView),
     activeReleaseHash: actor.policy.activeReleaseHash ?? newest?.hash ?? null,
   };

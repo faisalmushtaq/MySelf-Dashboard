@@ -234,6 +234,27 @@ the next page rather than leaving a gap. The session report groups answers by se
 in the participant's own version's wording, highlights missing required answers, and
 sets the researcher review (flags, notes) apart from the answers.
 
+### 2.5.2 Sittings withdrawn on the day
+
+A researcher can delete a sitting from the iPad when a participant asks for
+their answers to be removed (survey D-109). The survey's function deletes the
+sitting from its database and writes a stub, `studies/{study}/withdrawals/{id}`,
+that holds no answers.
+
+Here, the existing trigger sees the sitting go and replaces its summary with a
+tombstone, as for any deleted sitting. It now also deletes the sitting's review
+and notes (what researchers wrote about one person's answers goes with them),
+and, when the survey's stub says it was a withdrawal on the day, writes
+`session.withdrawn` to the audit log with nothing from the answers in it.
+The Overview shows how many sittings were withdrawn, read from the stubs; they
+are in no other figure, table or export, and filters do not apply to them. A
+later sitting under the same study code is an ordinary sitting.
+
+Two limits. An export downloaded before the withdrawal keeps what it held. A
+server instance that had the study's sittings in memory (`loadStudyDataset`,
+five minutes) may still hold the withdrawn one until that expires; exports
+choose their sittings from the current summaries, so it is not exported.
+
 ## 2.6 Survey versions and MySelf Studio
 
 The registry `studies/{study}/releases/{releaseHash}` holds every manifest the study

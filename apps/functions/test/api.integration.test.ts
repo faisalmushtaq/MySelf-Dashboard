@@ -876,6 +876,57 @@ describe("study spaces and surveys", () => {
   });
 });
 
+describe("a sitting withdrawn on the day (survey D-109)", () => {
+  it("leaves the dashboard with nothing of it but a count: no row, no review, no notes, and an audit entry", async () => {
+    const s = sittings.find((x) => x.scenario === "incomplete_skips")!;
+    const id = s.doc.sessionId;
+    // A researcher had flagged it and written about it (an earlier test), so there is something to remove.
+    expect((await dash().doc(`studies/demo/reviews/${id}`).get()).exists).toBe(true);
+    expect((await dash().collection(`studies/demo/reviews/${id}/notes`).get()).size).toBeGreaterThan(0);
+    const before = await run<QuerySessionsResponse>(querySessions, reviewer, { filters: DEFAULT_FILTERS });
+    const analyticsBefore = await run<AnalyticsResponse>(getAnalytics, reviewer, { filters: DEFAULT_FILTERS });
+    expect(analyticsBefore.withdrawn).toEqual({ count: 0, latestAt: null });
+
+    // What the survey's function does: the stub is written and the sitting deleted.
+    const research = getFirestore();
+    await research.doc(`studies/demo/withdrawals/${id}`).set({ sessionId: id, study: "demo", studyCode: s.doc.studyCode, how: "researcher_on_the_day", heldByStudy: true, eventsDeleted: 10, withdrawnAt: "2026-12-03T09:20:00.000Z", receivedAt: "2026-12-03T09:20:05.000Z" });
+    for (const chunk of await research.collection(`studies/demo/sessions/${id}/chunks`).listDocuments()) await chunk.delete();
+    await research.doc(`studies/demo/sessions/${id}`).delete();
+    expect(await onSitting("demo", id, null)).toBe("removed");
+    resetStore();
+
+    const after = await run<QuerySessionsResponse>(querySessions, reviewer, { filters: DEFAULT_FILTERS });
+    expect(after.total).toBe(before.total - 1);
+    expect(after.items.some((i) => i.sessionId === id)).toBe(false);
+    await expect(run(getSessionDetail, researcher, { sessionId: id })).rejects.toMatchObject({ code: "not-found" });
+    expect((await dash().doc(`studies/demo/reviews/${id}`).get()).exists).toBe(false);
+    expect((await dash().collection(`studies/demo/reviews/${id}/notes`).get()).size).toBe(0);
+
+    const analytics = await run<AnalyticsResponse>(getAnalytics, reviewer, { filters: DEFAULT_FILTERS });
+    expect(analytics.withdrawn).toEqual({ count: 1, latestAt: "2026-12-03T09:20:00.000Z" });
+    expect(analytics.analytics.metrics.started).toBe(analyticsBefore.analytics.metrics.started - 1);
+
+    const logged = (await auditRows("session.withdrawn")).filter((r) => (r["target"] as { id: string }).id === id);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({ detail: { how: "researcher_on_the_day" } });
+    // Nothing the participant answered is in the log entry.
+    expect(Object.keys(logged[0]!["detail"] as object).sort()).toEqual(["how", "notesRemoved"]);
+  });
+
+  it("counts a later sitting under the same study code as an ordinary sitting", async () => {
+    const withdrawnCode = sittings.find((x) => x.scenario === "incomplete_skips")!.doc.studyCode;
+    const template = sittings.find((x) => x.scenario === "complete")!.doc;
+    const again = { ...template, sessionId: "ses_took_part_later", studyCode: withdrawnCode };
+    await getFirestore().doc(`studies/demo/sessions/${again.sessionId}`).set(again);
+    expect(await onSitting("demo", again.sessionId, again as never)).toBe("written");
+    resetStore();
+    const found = await run<QuerySessionsResponse>(querySessions, reviewer, { filters: DEFAULT_FILTERS });
+    expect(found.items.some((i) => i.sessionId === again.sessionId)).toBe(true);
+    const analytics = await run<AnalyticsResponse>(getAnalytics, reviewer, { filters: DEFAULT_FILTERS });
+    expect(analytics.withdrawn?.count).toBe(1);
+  });
+});
+
 async function removeSummaryForTest(study: string, sessionId: string): Promise<void> {
   await dash().doc(`studies/${study}/sessionSummaries/${sessionId}`).delete();
 }

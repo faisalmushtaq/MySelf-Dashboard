@@ -47,6 +47,9 @@ export const spaths = {
   corrections: (study: string) => `studies/${study}/corrections`,
   assignments: (study: string) => `studies/${study}/assignments`,
   narratives: (study: string) => `studies/${study}/narratives`,
+  /** Sittings withdrawn on the day and deleted (survey D-109): one stub each, no answers. */
+  withdrawals: (study: string) => `studies/${study}/withdrawals`,
+  withdrawal: (study: string, id: string) => `studies/${study}/withdrawals/${id}`,
   /**
    * MySelf Studio's records (survey docs/16 §5.2), read and never written here:
    * each survey, its immutable versions, the public live pointers the iPads
