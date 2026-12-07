@@ -9,11 +9,12 @@ import { OBSERVATIONS, type Observation } from "./scoring/aggregate.js";
  * in the browser shows the same decisions but does not make them.
  */
 
-export const EXPORT_KINDS = ["sessions", "session_report", "completeness_summary", "question_summary", "school_report", "identifiers"] as const;
+export const EXPORT_KINDS = ["sessions", "everything", "session_report", "completeness_summary", "question_summary", "school_report", "identifiers"] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
 export const EXPORT_KIND_LABELS: Record<ExportKind, string> = {
   sessions: "Session data",
+  everything: "Everything (ZIP of CSVs)",
   session_report: "Formatted session report",
   completeness_summary: "Completeness summary",
   question_summary: "Question-level summary",
@@ -21,7 +22,7 @@ export const EXPORT_KIND_LABELS: Record<ExportKind, string> = {
   identifiers: "Identifying information (for record linkage)",
 };
 
-export const EXPORT_FORMATS = ["bids", "csv", "xlsx", "pdf", "json"] as const;
+export const EXPORT_FORMATS = ["bids", "csv", "xlsx", "pdf", "json", "zip"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 export const EXPORT_FORMAT_LABELS: Record<ExportFormat, string> = {
@@ -30,13 +31,15 @@ export const EXPORT_FORMAT_LABELS: Record<ExportFormat, string> = {
   xlsx: "Excel (XLSX)",
   pdf: "PDF",
   json: "JSON",
+  zip: "ZIP of CSV files",
 };
 
 /** The file extension each format is written with. */
-export const FORMAT_EXTENSION: Record<ExportFormat, string> = { bids: "zip", csv: "csv", xlsx: "xlsx", pdf: "pdf", json: "json" };
+export const FORMAT_EXTENSION: Record<ExportFormat, string> = { bids: "zip", csv: "csv", xlsx: "xlsx", pdf: "pdf", json: "json", zip: "zip" };
 
 export const FORMATS_BY_KIND: Record<ExportKind, readonly ExportFormat[]> = {
   sessions: ["bids", "csv", "xlsx", "json"],
+  everything: ["zip"],
   session_report: ["pdf"],
   completeness_summary: ["csv", "xlsx", "pdf"],
   question_summary: ["csv", "xlsx"],
@@ -88,6 +91,8 @@ export const exportSpecSchema = z.object({
    */
   identityPurpose: z.string().max(500).optional(),
   identityConfirmed: z.boolean().default(false),
+  /** Everything (ZIP): also put the identifying information in it, behind the same purpose and confirmation. */
+  includeIdentity: z.boolean().default(false),
   /** Search text is never accepted for exports: exports are reproducible from filters alone. */
 });
 
@@ -111,6 +116,8 @@ export interface ExportSpec {
   observation: Observation;
   identityPurpose?: string;
   identityConfirmed: boolean;
+  /** Everything (ZIP) only: the identifying information is in it too (administrators). */
+  includeIdentity: boolean;
 }
 
 export class ExportSpecError extends Error {}
@@ -134,6 +141,10 @@ export function parseExportSpec(raw: unknown): ExportSpec {
   if (d.kind === "school_report" && !d.school) throw new ExportSpecError("choose the school the report is for");
   if (d.kind === "school_report" && (d.scope === "selected" || d.scope === "single")) throw new ExportSpecError("a school report covers the filtered sittings, not chosen ones");
   if (d.kind === "identifiers" && d.deidentified) throw new ExportSpecError("identifying information cannot be de-identified");
+  // Everything is everything: for a de-identified file, use Session data with "de-identify".
+  if (d.kind === "everything" && d.deidentified) throw new ExportSpecError("the everything export is not de-identified; use Session data to make a de-identified file");
+  if (d.includeIdentity && d.kind !== "everything") throw new ExportSpecError("identifying information is added only to the everything export");
+  const asksIdentity = d.kind === "identifiers" || (d.kind === "everything" && d.includeIdentity);
   const spec: ExportSpec = {
     kind: d.kind,
     format: d.format,
@@ -142,17 +153,19 @@ export function parseExportSpec(raw: unknown): ExportSpec {
     filters: sanitiseFilters(d.filters),
     sort: sanitiseSort(d.sort),
     // A BIDS dataset is the answers; it has no "session fields only" form.
-    includeAnswers: d.kind === "sessions" ? d.includeAnswers || d.format === "bids" : d.kind === "session_report",
+    // Everything has the answers, both layouts and the free text, by definition.
+    includeAnswers: d.kind === "sessions" ? d.includeAnswers || d.format === "bids" : d.kind === "session_report" || d.kind === "everything",
     layout: d.layout,
-    includeFreeText: d.includeFreeText && (d.kind === "sessions" ? d.includeAnswers || d.format === "bids" : d.kind === "session_report"),
+    includeFreeText: d.kind === "everything" || (d.includeFreeText && (d.kind === "sessions" ? d.includeAnswers || d.format === "bids" : d.kind === "session_report")),
     // Identifiers only exist in session-level exports; a summary never carries them.
-    includeStudyCode: d.includeStudyCode && !d.deidentified && (d.kind === "sessions" || d.kind === "session_report"),
+    includeStudyCode: d.includeStudyCode && !d.deidentified && (d.kind === "sessions" || d.kind === "session_report" || d.kind === "everything"),
     deidentified: d.deidentified,
     ...(d.versionHash ? { versionHash: d.versionHash } : {}),
     ...(d.kind === "school_report" && d.school ? { school: d.school, yearGroup: d.yearGroup ?? null } : {}),
     observation: d.observation,
-    ...(d.kind === "identifiers" && d.identityPurpose?.trim() ? { identityPurpose: d.identityPurpose.trim() } : {}),
-    identityConfirmed: d.kind === "identifiers" && d.identityConfirmed,
+    ...(asksIdentity && d.identityPurpose?.trim() ? { identityPurpose: d.identityPurpose.trim() } : {}),
+    identityConfirmed: asksIdentity && d.identityConfirmed,
+    includeIdentity: d.kind === "everything" && d.includeIdentity,
   };
   if (spec.scope === "all") spec.filters = { ...spec.filters, datePreset: "all", statuses: [], surveys: [], versions: [], sites: [], sources: [], flagged: "any", reviewStatuses: [], questionOutcomes: [] };
   return spec;
@@ -165,7 +178,12 @@ export function exportSurvey(spec: Pick<ExportSpec, "scope" | "filters">): strin
 
 /** Row-level data (one row per sitting or per answer) is sensitive; aggregates are not. */
 export function isSensitive(spec: Pick<ExportSpec, "kind">): boolean {
-  return spec.kind === "sessions" || spec.kind === "session_report" || spec.kind === "identifiers";
+  return spec.kind === "sessions" || spec.kind === "everything" || spec.kind === "session_report" || spec.kind === "identifiers";
+}
+
+/** Whether this export carries names, dates of birth and addresses: the identifying export, or everything with them added. */
+export function carriesIdentity(spec: Pick<ExportSpec, "kind"> & Partial<Pick<ExportSpec, "includeIdentity">>): boolean {
+  return spec.kind === "identifiers" || (spec.kind === "everything" && spec.includeIdentity === true);
 }
 
 /** The shortest purpose accepted for identifying information: a sentence, not a word. */
@@ -176,8 +194,8 @@ export const IDENTITY_PURPOSE_MIN = 15;
  * administrator has said what it is for and confirmed they are authorised.
  * Checked by the server when the file is created (a preview needs neither).
  */
-export function identityApprovalProblem(spec: Pick<ExportSpec, "kind" | "identityPurpose" | "identityConfirmed">): string | null {
-  if (spec.kind !== "identifiers") return null;
+export function identityApprovalProblem(spec: Pick<ExportSpec, "kind" | "identityPurpose" | "identityConfirmed"> & Partial<Pick<ExportSpec, "includeIdentity">>): string | null {
+  if (!carriesIdentity(spec)) return null;
   if ((spec.identityPurpose ?? "").length < IDENTITY_PURPOSE_MIN) return "say what the identifying information is needed for (at least a sentence)";
   if (!spec.identityConfirmed) return "confirm that you are authorised to receive identifying information and will handle it as the study's approvals allow";
   return null;
@@ -197,7 +215,7 @@ export function authoriseExport(
   if (spec.includeFreeText && !can(role, "export.freeText")) return { ok: false, reason: "your role may not export free-text answers" };
   if (spec.includeStudyCode && !can(role, "export.studyCode")) return { ok: false, reason: "your role may not export study codes" };
   if (spec.format === "json" && !can(role, "export.json")) return { ok: false, reason: "JSON exports are for administrators" };
-  if (spec.kind === "identifiers" && !can(role, "export.identity")) return { ok: false, reason: "only administrators can export identifying information" };
+  if (carriesIdentity(spec) && !can(role, "export.identity")) return { ok: false, reason: "only administrators can export identifying information" };
   void policy;
   return { ok: true };
 }

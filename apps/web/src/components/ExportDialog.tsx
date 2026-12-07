@@ -87,7 +87,10 @@ export function ExportDialog({ open, onClose, initial }: { open: boolean; onClos
   // Identifying information (administrators): why, and an explicit confirmation.
   const [purpose, setPurpose] = useState("");
   const [identityConfirmed, setIdentityConfirmed] = useState(false);
-  const identityKind = kind === "identifiers";
+  // Everything (ZIP): an administrator may add the identifying information, behind the same approval.
+  const [includeIdentity, setIncludeIdentity] = useState(false);
+  const everything = kind === "everything";
+  const identityKind = kind === "identifiers" || (everything && includeIdentity);
 
   useEffect(() => {
     if (!open) return;
@@ -96,6 +99,7 @@ export function ExportDialog({ open, onClose, initial }: { open: boolean; onClos
     setConfirmed(false);
     setPurpose("");
     setIdentityConfirmed(false);
+    setIncludeIdentity(false);
     setKind(initial.kind ?? (rowLevel ? "sessions" : "completeness_summary"));
     setScope(initial.scope ?? "filtered");
     setFormat(initial.format ?? (initial.kind === "session_report" ? "pdf" : FORMATS_BY_KIND[initial.kind ?? (rowLevel ? "sessions" : "completeness_summary")][0]!));
@@ -123,8 +127,9 @@ export function ExportDialog({ open, onClose, initial }: { open: boolean; onClos
     includeAnswers: kind === "sessions" ? includeAnswers || format === "bids" : kind === "session_report",
     layout,
     includeFreeText,
-    includeStudyCode: identifiers && can("export.studyCode"),
-    deidentified: !identifiers,
+    includeStudyCode: (everything || identifiers) && can("export.studyCode"),
+    deidentified: everything ? false : !identifiers,
+    includeIdentity: everything && includeIdentity,
     ...(kind === "question_summary" ? { versionHash } : {}),
     ...(kind === "school_report" ? { school: school || undefined, yearGroup, observation } : {}),
   };
@@ -200,7 +205,7 @@ export function ExportDialog({ open, onClose, initial }: { open: boolean; onClos
     }
   };
 
-  const kinds: ExportKind[] = ["sessions", "session_report", "completeness_summary", "question_summary", "school_report", ...(can("export.identity") ? (["identifiers"] as ExportKind[]) : [])];
+  const kinds: ExportKind[] = ["sessions", "everything", "session_report", "completeness_summary", "question_summary", "school_report", ...(can("export.identity") ? (["identifiers"] as ExportKind[]) : [])];
   const scopes: ExportScope[] = ["all", "filtered", ...(initial.sessionIds?.length && kind !== "school_report" ? (["selected"] as ExportScope[]) : [])];
 
   return (
@@ -234,9 +239,9 @@ export function ExportDialog({ open, onClose, initial }: { open: boolean; onClos
               What to export
               <select value={kind} onChange={(e) => setKind(e.target.value as ExportKind)}>
                 {kinds.map((k) => (
-                  <option key={k} value={k} disabled={(k === "sessions" || k === "session_report") && !rowLevel || (k === "session_report" && (initial.sessionIds?.length ?? 0) !== 1)}>
+                  <option key={k} value={k} disabled={(k === "sessions" || k === "everything" || k === "session_report") && !rowLevel || (k === "session_report" && (initial.sessionIds?.length ?? 0) !== 1)}>
                     {EXPORT_KIND_LABELS[k]}
-                    {(k === "sessions" || k === "session_report") && !rowLevel ? " (not available for your role)" : ""}
+                    {(k === "sessions" || k === "everything" || k === "session_report") && !rowLevel ? " (not available for your role)" : ""}
                   </option>
                 ))}
               </select>
@@ -265,6 +270,21 @@ export function ExportDialog({ open, onClose, initial }: { open: boolean; onClos
                 </label>
               ))}
             </fieldset>
+            {everything ? (
+              <div className="everything-about">
+                <p className="hint">
+                  One ZIP with a CSV for each kind of data, all joined on <code>session_id</code>: every sitting with every answer (wide), the same answers one row
+                  each (long), the codebook, scores, MyStory conversations, and researchers' flags and notes, with a README. Free text and participant codes are
+                  included.
+                </p>
+                {can("export.identity") ? (
+                  <label className="check">
+                    <input type="checkbox" checked={includeIdentity} onChange={(e) => setIncludeIdentity(e.target.checked)} />
+                    Also include names, dates of birth and home addresses (<code>identifying.csv</code>)
+                  </label>
+                ) : null}
+              </div>
+            ) : null}
             {kind === "question_summary" ? (
               <label>
                 Survey version
@@ -354,7 +374,7 @@ export function ExportDialog({ open, onClose, initial }: { open: boolean; onClos
             {identityKind ? (
               <div className="identity-approval">
                 <Notice tone="warn">
-                  This export names children: their first and last name, date of birth and home address, with their participant code. It is for administrators, for a
+                  {everything ? "With this ticked, the ZIP names children" : "This export names children"}: their first and last name, date of birth and home address, with their participant code. It is for administrators, for a
                   purpose the study's ethics approval and data management plan allow, such as sending the linkage list to Connected West Yorkshire.
                 </Notice>
                 <label>
@@ -378,8 +398,10 @@ export function ExportDialog({ open, onClose, initial }: { open: boolean; onClos
               </div>
             ) : (
               <p className="hint">
-                Names, dates of birth, home addresses, UPNs, NHS numbers and secret-code answers are never in this export.
-                {can("export.identity") ? " Administrators can export names, dates of birth and addresses separately, as “Identifying information (for record linkage)”." : ""}
+                {everything
+                  ? "Names, dates of birth and home addresses are not in this ZIP unless an administrator ticks the box above. UPNs, NHS numbers and secret-code answers never are."
+                  : "Names, dates of birth, home addresses, UPNs, NHS numbers and secret-code answers are never in this export."}
+                {can("export.identity") && !everything ? " Administrators can export names, dates of birth and addresses separately, as “Identifying information (for record linkage)”." : ""}
               </p>
             )}
           </form>
@@ -398,7 +420,7 @@ export function ExportDialog({ open, onClose, initial }: { open: boolean; onClos
                   <div><dt>Survey versions</dt><dd>{preview.versions.length ? preview.versions.map((v) => `${v.version === "unknown" ? "unknown" : `v${v.version}`} (${v.sessions})`).join(", ") : "—"}</dd></div>
                   <div><dt>Fields</dt><dd className="fields">{preview.fields.join(", ")}</dd></div>
                   <div><dt>Free-text answers</dt><dd>{preview.includesFreeText ? "Included" : "Not included"}</dd></div>
-                  <div><dt>Identifiers</dt><dd>{preview.kind === "identifiers" ? "Names, dates of birth and home addresses, with participant codes" : !preview.sensitive ? "None (summary)" : preview.deidentified ? "None (de-identified)" : "Participant codes, study codes, sitting and device IDs, exact times"}</dd></div>
+                  <div><dt>Identifiers</dt><dd>{preview.kind === "identifiers" ? "Names, dates of birth and home addresses, with participant codes" : preview.kind === "everything" && includeIdentity ? "Participant codes, study codes, sitting and device IDs, exact times; and names, dates of birth and home addresses (identifying.csv)" : !preview.sensitive ? "None (summary)" : preview.deidentified ? "None (de-identified)" : "Participant codes, study codes, sitting and device IDs, exact times"}</dd></div>
                   <div><dt>Format</dt><dd>{EXPORT_FORMAT_LABELS[preview.format]}</dd></div>
                   <div><dt>File name</dt><dd><code>{preview.fileName}</code></dd></div>
                 </dl>
@@ -408,7 +430,7 @@ export function ExportDialog({ open, onClose, initial }: { open: boolean; onClos
                   </Notice>
                 ))}
                 {!preview.allowed ? <Notice tone="warn">{preview.refusal}</Notice> : null}
-                {preview.allowed && preview.sensitive && preview.kind !== "identifiers" ? (
+                {preview.allowed && preview.sensitive && !identityKind ? (
                   <label className="check confirm">
                     <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
                     I will store and share this file only as the study's data management plan allows.
@@ -433,7 +455,7 @@ export function ExportDialog({ open, onClose, initial }: { open: boolean; onClos
                   running ||
                   previewing ||
                   preview.sessionCount === 0 ||
-                  (preview.kind === "identifiers" ? !(purposeOk && identityConfirmed) : preview.sensitive && !confirmed)
+                  (identityKind ? !(purposeOk && identityConfirmed) : preview.sensitive && !confirmed)
                 }
                 onClick={() => void create()}
               >
