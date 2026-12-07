@@ -120,6 +120,13 @@ export function HelpContent() {
           dates of birth and home addresses for record linkage as &ldquo;Identifying information (for record linkage)&rdquo;: a separate file, with no answers in
           it, made only after they say what it is for and approve it. The purpose is recorded in the audit log.
         </p>
+        <p>
+          To take everything at once, choose &ldquo;Everything (ZIP of CSVs)&rdquo;: one ZIP with a CSV for each kind of data, all joined on{" "}
+          <code>session_id</code>. It holds every sitting with every answer (wide), the same answers one row each (long), the codebook, scores, MyStory
+          conversations, and researchers&apos; flags and notes, with a README saying what each file is. Free text and participant codes are included, so it is
+          for roles that may export both. An administrator can also tick &ldquo;Also include names, dates of birth and home addresses&rdquo;, which adds{" "}
+          <code>identifying.csv</code> behind the same purpose and approval as the identifying export; only they can then download that ZIP.
+        </p>
         <h3>Keyboard</h3>
         <dl className="defs keys">
           <div><dt><kbd>/</kbd></dt><dd>Focus the session search</dd></div>

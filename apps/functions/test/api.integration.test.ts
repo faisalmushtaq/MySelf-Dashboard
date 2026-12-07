@@ -280,6 +280,51 @@ describe("exports", () => {
     expect(created["detail"]).toMatchObject({ format: "bids", identifiers: true });
   });
 
+  it("exports everything as one ZIP of CSVs, every table joined on session_id, without names unless an administrator adds them", async () => {
+    const job = await run<{ id: string; status: string; fileName: string }>(createExport, researcher, { kind: "everything", format: "zip", scope: "all" });
+    expect(job.status).toBe("ready");
+    expect(job.fileName).toMatch(/^myself_demo_everything_all-time_created-\d{8}-\d{4}\.zip$/);
+    const jobDoc = (await dash().doc(`studies/demo/exportJobs/${job.id}`).get()).data()!;
+    const [bytes] = await getStorage().bucket().file(jobDoc["storagePath"]).download();
+    const files = readStoredZip(bytes);
+    expect(Object.keys(files).sort()).toEqual(["README.txt", "answers_long.csv", "codebook.csv", "flags.csv", "mystory.csv", "notes.csv", "scores.csv", "sittings_and_answers_wide.csv"]);
+    const headerOf = (name: string) => files[name]!.replace(/^\uFEFF/, "").split(/\r?\n/)[0]!.split(",");
+    for (const name of Object.keys(files).filter((n) => n.endsWith(".csv") && n !== "codebook.csv")) expect(headerOf(name)[0], name).toBe("session_id");
+    // Every sitting, with its answers and its participant code.
+    // Every sitting the plain session-data export covers, no more and no fewer.
+    const plain = await run<{ id: string }>(createExport, researcher, { kind: "sessions", format: "csv", scope: "all" });
+    const plainRows = (await dash().doc(`studies/demo/exportJobs/${plain.id}`).get()).get("rowCount") as number;
+    const wide = files["sittings_and_answers_wide.csv"]!.trim().split(/\r?\n/);
+    expect(wide.length - 1).toBe(plainRows);
+    expect(jobDoc["rowCount"]).toBe(plainRows);
+    expect(headerOf("sittings_and_answers_wide.csv")).toEqual(expect.arrayContaining(["participant_code", "wave"]));
+    expect(headerOf("sittings_and_answers_wide.csv").some((h) => h.endsWith("__status"))).toBe(true);
+    // The researcher's note from earlier, in full, and the flag.
+    expect(files["notes.csv"]).toContain("Spoke to the site lead; keep.");
+    expect(files["flags.csv"]).toContain("speeding");
+    expect(files["README.txt"]).toContain("Names, dates of birth and home addresses are not in this ZIP");
+    expect(Object.keys(files)).not.toContain("identifying.csv");
+    const created = (await auditRows("export.created")).find((r) => (r["target"] as { id: string } | null)?.id === job.id)!;
+    expect(created["detail"]).toMatchObject({ kind: "everything", includesIdentity: false });
+  });
+
+  it("adds identifying.csv to everything only for an administrator who says why and confirms, and only they can download it", async () => {
+    await expect(run(createExport, researcher, { kind: "everything", format: "zip", scope: "all", includeIdentity: true, identityPurpose: "Archive copy for the secure store", identityConfirmed: true })).rejects.toMatchObject({ code: "permission-denied" });
+    await expect(run(createExport, admin, { kind: "everything", format: "zip", scope: "all", includeIdentity: true })).rejects.toMatchObject({ code: "failed-precondition" });
+    const job = await run<{ id: string; status: string }>(createExport, admin, { kind: "everything", format: "zip", scope: "all", includeIdentity: true, identityPurpose: "Archive copy for the secure store", identityConfirmed: true });
+    expect(job.status).toBe("ready");
+    const jobDoc = (await dash().doc(`studies/demo/exportJobs/${job.id}`).get()).data()!;
+    expect(jobDoc["identity"]).toMatchObject({ purpose: "Archive copy for the secure store", confirmed: true });
+    const [bytes] = await getStorage().bucket().file(jobDoc["storagePath"]).download();
+    const files = readStoredZip(bytes);
+    expect(files["identifying.csv"]!.replace(/^\uFEFF/, "")).toMatch(/^participant_code,wave,session_id,study_code,site,started_at,first_name,last_name,dob,/);
+    expect(files["README.txt"]).toContain("INCLUDES NAMES, DATES OF BIRTH AND HOME ADDRESSES");
+    expect((await download(job.id, admin)).status).toBe(200);
+    expect((await download(job.id, researcher)).status).toBe(403);
+    const created = (await auditRows("export.created")).find((r) => (r["target"] as { id: string } | null)?.id === job.id)!;
+    expect(created["detail"]).toMatchObject({ kind: "everything", includesIdentity: true, identifyingInformation: true, purpose: "Archive copy for the secure store" });
+  });
+
   it("de-identifies a BIDS dataset on request: no participant codes, study codes or sitting ids", async () => {
     const job = await run<{ id: string; status: string }>(createExport, researcher, { kind: "sessions", format: "bids", scope: "all", deidentified: true });
     const jobDoc = (await dash().doc(`studies/demo/exportJobs/${job.id}`).get()).data()!;
@@ -926,6 +971,22 @@ describe("a sitting withdrawn on the day (survey D-109)", () => {
     expect(analytics.withdrawn?.count).toBe(1);
   });
 });
+
+/** The files in a ZIP of stored (uncompressed) entries, as the export writes them, by name. */
+function readStoredZip(zip: Buffer): Record<string, string> {
+  const files: Record<string, string> = {};
+  let at = 0;
+  while (zip.readUInt32LE(at) === 0x04034b50) {
+    const size = zip.readUInt32LE(at + 18);
+    const nameLength = zip.readUInt16LE(at + 26);
+    const extra = zip.readUInt16LE(at + 28);
+    const name = zip.subarray(at + 30, at + 30 + nameLength).toString("utf8");
+    const start = at + 30 + nameLength + extra;
+    files[name] = zip.subarray(start, start + size).toString("utf8");
+    at = start + size;
+  }
+  return files;
+}
 
 async function removeSummaryForTest(study: string, sessionId: string): Promise<void> {
   await dash().doc(`studies/${study}/sessionSummaries/${sessionId}`).delete();

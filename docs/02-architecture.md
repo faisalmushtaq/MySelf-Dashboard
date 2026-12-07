@@ -255,6 +255,33 @@ server instance that had the study's sittings in memory (`loadStudyDataset`,
 five minutes) may still hold the withdrawn one until that expires; exports
 choose their sittings from the current summaries, so it is not exported.
 
+### 2.5.3 Everything (ZIP of CSVs)
+
+"Everything (ZIP of CSVs)" is one ZIP with a CSV per kind of data, every table
+joined on `session_id`, for the chosen sittings (usually "All permitted
+sessions"):
+
+| File | What |
+|---|---|
+| `README.txt` | what each file is, how they join, who made it and when |
+| `sittings_and_answers_wide.csv` | one row per sitting: the session columns, then every answer with its `__status` (`sessionsTable`, wide) |
+| `answers_long.csv` | one row per answer, with wording and label (`sessionsTable`, long) |
+| `codebook.csv` | every question and code in every included version (`codebookTable`) |
+| `scores.csv` | one row per sitting, scheme and output, from the study's scoring schemes, with the bands (`scoresTable`) |
+| `mystory.csv` | every MyStory message in order; tester runs left out (`mystoryTable`) |
+| `flags.csv`, `notes.csv` | review status and flags, and researchers' notes in full (`flagsTable`, `notesTable`) |
+| `identifying.csv` | only when an administrator ticks it: names, dates of birth, addresses (`identifiersTable`) |
+
+Each table is built by the code that builds it for its own export, so the
+ZIP cannot disagree with them. It is never de-identified, and always has free
+text and participant codes, so it needs `export.sessions` and
+`export.freeText` (researchers and administrators). Adding `identifying.csv`
+needs `export.identity` and the same stated purpose and confirmation as the
+identifying export (`identityApprovalProblem`); the job then records the
+approval as `identity`, and, as for the identifying export, only the
+administrator who made it can download it. Withdrawn sittings are not in it,
+and it is deleted with the other exports after the retention period.
+
 ## 2.6 Survey versions and MySelf Studio
 
 The registry `studies/{study}/releases/{releaseHash}` holds every manifest the study

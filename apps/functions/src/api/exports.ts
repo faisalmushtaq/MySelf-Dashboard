@@ -11,6 +11,13 @@ import {
   exportSurvey,
   identifiersTable,
   identityApprovalProblem,
+  carriesIdentity,
+  everythingReadme,
+  flagsTable,
+  mystoryTable,
+  notesTable,
+  scoresTable,
+  toCsv,
   buildSchoolReportView,
   compareVersions,
   composeFigure,
@@ -43,7 +50,7 @@ import {
   type SessionRow,
   type Table,
 } from "@myself-dashboard/core";
-import { buildDashboardBids } from "@myself-dashboard/core/survey";
+import { buildDashboardBids, buildZip } from "@myself-dashboard/core/survey";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import * as logger from "firebase-functions/logger";
 import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
@@ -118,6 +125,11 @@ async function buildPreview(spec: ExportSpec, actor: Actor, now: Date): Promise<
   const verdict = authoriseExport(actor.role, spec, actor.policy);
 
   const warnings: string[] = [];
+  if (spec.kind === "everything" && spec.includeIdentity) {
+    warnings.push(
+      "This ZIP will name children: identifying.csv holds each participant's first and last name, date of birth and home address. Make it only for a purpose the study's ethics approval and data management plan allow, keep it apart from other copies, share it only by an approved secure route, and delete your copy when that purpose is done.",
+    );
+  }
   if (spec.kind === "identifiers") {
     warnings.push(
       "This file names children. It holds each participant's first and last name, date of birth and home address as they gave them, with their participant code so it can be joined to a research export. Make it only for a purpose the study's ethics approval and data management plan allow (for example, sending the linkage list to Connected West Yorkshire), keep it apart from the answers, share it only by an approved secure route, and delete your copy when that purpose is done.",
@@ -149,7 +161,18 @@ async function buildPreview(spec: ExportSpec, actor: Actor, now: Date): Promise<
   }
 
   const fields =
-    spec.kind === "sessions" && spec.format === "bids"
+    spec.kind === "everything"
+      ? [
+          "README.txt — what each file is and how they join",
+          "sittings_and_answers_wide.csv — one row per sitting, every answer",
+          "answers_long.csv — one row per answer, with wording and labels",
+          "codebook.csv — every question and code, every included version",
+          "scores.csv — every score from the study's scoring schemes",
+          "mystory.csv — every MyStory message",
+          "flags.csv and notes.csv — researchers' review flags and notes",
+          ...(spec.includeIdentity ? ["identifying.csv — names, dates of birth and home addresses"] : []),
+        ]
+      : spec.kind === "sessions" && spec.format === "bids"
       ? [
           "README.md and dataset_description.json",
           "participants.tsv — one row per participant",
@@ -218,6 +241,7 @@ const MIME: Record<ExportSpec["format"], string> = {
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   pdf: "application/pdf",
   json: "application/json; charset=utf-8",
+  zip: "application/zip",
 };
 
 function jobView(id: string, d: Record<string, unknown>): ExportJobView {
@@ -307,6 +331,103 @@ async function bidsFile(spec: ExportSpec, actor: Actor, rows: SessionRow[], expo
     rowCount: result.sessions,
     notes: { participants: result.participants, notIncluded: result.excluded.length, codeCollisions: result.collisions.length },
   };
+}
+
+/** The identifying information for the chosen sittings: built for one file, never cached (studyData.ts). */
+async function identityTable(actor: Actor, rows: SessionRow[], progress: (f: number) => Promise<void>): Promise<Table> {
+  const { study } = await loadStudyDataset(actor.study, { fresh: true, keepIdentity: true, onProgress: progress });
+  const ids = rows.map((r) => r.summary.sessionId);
+  const linkage = participantsFor(study, ids, false);
+  const chosen = new Set(ids);
+  const choice = new Map<string, string>();
+  for (const r of study.dataset.responses) {
+    if (r.variable === "linkage_agree_16" && chosen.has(r.sessionId) && r.value !== null) choice.set(r.sessionId, r.label ?? String(r.value));
+  }
+  return identifiersTable(
+    rows.map((r) => ({
+      sessionId: r.summary.sessionId,
+      participant: linkage.get(r.summary.sessionId)?.participant ?? null,
+      wave: linkage.get(r.summary.sessionId)?.wave ?? null,
+      site: r.summary.site ?? null,
+      studyCode: r.summary.studyCode ?? null,
+      startedAt: r.summary.startedAt ?? null,
+      linkageChoice: choice.get(r.summary.sessionId) ?? null,
+    })),
+    (study.identity ?? []).filter((a) => chosen.has(a.sessionId)),
+  );
+}
+
+/**
+ * Everything (docs/02 §2.5.3): one ZIP of CSV files, every table keyed by
+ * session_id. The sittings with every answer (wide), the same answers one row
+ * each (long), the codebook, scores, MyStory, review flags and researchers'
+ * notes; and, when an administrator has added them behind the purpose and
+ * confirmation, the names, dates of birth and addresses. Each table is built
+ * by the code that builds it for its own export, so the ZIP never disagrees
+ * with them.
+ */
+async function everythingFile(spec: ExportSpec, actor: Actor, rows: SessionRow[], now: Date, progress: (p: number) => Promise<void>, filters: string[]) {
+  const tz = actor.policy.timeZone;
+  const ids = rows.map((r) => r.summary.sessionId);
+  const chosen = new Set(ids);
+  const { study } = await loadStudyDataset(actor.study, { fresh: true, onProgress: (f) => progress(0.02 + 0.15 * f) });
+  const linkage = participantsFor(study, ids, false);
+  const records: SessionRecord[] = (await withAnswers(actor.study, rows, spec, (done) => progress(0.2 + (0.45 * done) / Math.max(1, rows.length)))).map((rec) => {
+    const l = linkage.get(rec.row.summary.sessionId);
+    return { ...rec, participant: l?.participant ?? null, wave: l?.wave ?? null };
+  });
+  const included = [...new Map(records.filter((r) => r.release).map((r) => [r.release!.hash, r.release!])).values()];
+
+  const [scored, narratives, reviewSnap] = await Promise.all([
+    scoredSessions(actor.study),
+    readNarratives(actor.study),
+    dash().collection(dpaths.reviews(actor.study)).get(),
+  ]);
+  await progress(0.75);
+  const reviews = reviewSnap.docs.filter((d) => chosen.has(d.id) && !d.get("deleted")).map((d) => ({ ...(d.data() as ReviewDoc), sessionId: d.id }));
+  const notes: { sessionId: string; text: string; authorEmail: string | null; createdAt: string | null }[] = [];
+  for (const r of reviews.filter((x) => (x.noteCount ?? 0) > 0)) {
+    const snap = await dash().collection(dpaths.notes(actor.study, r.sessionId)).get();
+    for (const n of snap.docs) {
+      const at = n.get("createdAt");
+      notes.push({ sessionId: r.sessionId, text: String(n.get("text") ?? ""), authorEmail: (n.get("authorEmail") as string | undefined) ?? null, createdAt: at instanceof Timestamp ? at.toDate().toISOString() : typeof at === "string" ? at : null });
+    }
+  }
+  const who = new Map(ids.map((id) => [id, { participant: linkage.get(id)?.participant ?? null, wave: linkage.get(id)?.wave ?? null }]));
+
+  const tables: { path: string; table: Table; about: string }[] = [
+    { path: "sittings_and_answers_wide.csv", table: sessionsTable(records, { ...spec, includeAnswers: true, layout: "wide", includeFreeText: true }, tz), about: "one row per sitting: who, when, which survey and version, status and completion, then every answer (stored codes) with a __status column per question" },
+    { path: "answers_long.csv", table: sessionsTable(records, { ...spec, includeAnswers: true, layout: "long", includeFreeText: true }, tz), about: "the same answers, one row per answer, with each question's wording and the answer's label" },
+    { path: "codebook.csv", table: codebookTable(included), about: "every question in every included survey version: wording, variable, type and what each code means" },
+    {
+      path: "scores.csv",
+      table: scoresTable(
+        scored.sessions.filter((x) => chosen.has(x.sessionId)).map((x) => ({ sessionId: x.sessionId, participant: who.get(x.sessionId)?.participant ?? null, wave: who.get(x.sessionId)?.wave ?? null, scores: x.scores })),
+        scored.schemes,
+      ),
+      about: "one row per sitting and score, from the study's scoring schemes (Scores page), with items answered and the band each threshold puts it in",
+    },
+    { path: "mystory.csv", table: mystoryTable(narratives.filter((n) => chosen.has(n.sessionId)), who), about: "every MyStory message, in order: the participant's words, the model's replies and the retellings" },
+    { path: "flags.csv", table: flagsTable(reviews), about: "researchers' review status and flags, one row per flag (reviewed sittings only)" },
+    { path: "notes.csv", table: notesTable(notes), about: "researchers' notes in full, kept apart from what participants answered" },
+  ];
+  if (spec.includeIdentity) {
+    tables.push({ path: "identifying.csv", table: await identityTable(actor, rows, (f) => progress(0.85 + 0.1 * f)), about: "NAMES, DATES OF BIRTH AND HOME ADDRESSES, with participant codes, for record linkage (administrators only)" });
+  }
+  const readme = everythingReadme({
+    study: actor.study,
+    createdAt: now.toISOString(),
+    createdBy: actor.email ?? actor.uid,
+    scope: EXPORT_SCOPE_LABELS[spec.scope],
+    dateRange: dateRangeLabel(spec, actor, now).label,
+    filters,
+    sessions: rows.length,
+    files: tables.map((t) => ({ path: t.path, rows: t.table.rows.length, about: t.about })),
+    includesIdentity: spec.includeIdentity,
+    retentionHours: actor.policy.exportRetentionHours,
+  });
+  const zip = buildZip([{ path: "README.txt", content: readme }, ...tables.map((t) => ({ path: t.path, content: toCsv(t.table.headers, t.table.rows) }))], now);
+  return { body: Buffer.from(zip), rowCount: rows.length, notes: Object.fromEntries(tables.map((t) => [t.path.replace(/\.csv$/, ""), t.table.rows.length])) };
 }
 
 async function generate(
@@ -479,28 +600,10 @@ async function generate(
       });
       return { body, rowCount: view.counts.pupils };
     }
+    case "everything":
+      return everythingFile(spec, actor, rows, now, progress, context.filters);
     case "identifiers": {
-      // Built for this file only: the identifying answers are never cached (studyData.ts).
-      const { study } = await loadStudyDataset(actor.study, { fresh: true, keepIdentity: true, onProgress: (f) => progress(0.05 + 0.8 * f) });
-      const ids = rows.map((r) => r.summary.sessionId);
-      const linkage = participantsFor(study, ids, false);
-      const chosen = new Set(ids);
-      const choice = new Map<string, string>();
-      for (const r of study.dataset.responses) {
-        if (r.variable === "linkage_agree_16" && chosen.has(r.sessionId) && r.value !== null) choice.set(r.sessionId, r.label ?? String(r.value));
-      }
-      const table = identifiersTable(
-        rows.map((r) => ({
-          sessionId: r.summary.sessionId,
-          participant: linkage.get(r.summary.sessionId)?.participant ?? null,
-          wave: linkage.get(r.summary.sessionId)?.wave ?? null,
-          site: r.summary.site ?? null,
-          studyCode: r.summary.studyCode ?? null,
-          startedAt: r.summary.startedAt ?? null,
-          linkageChoice: choice.get(r.summary.sessionId) ?? null,
-        })),
-        (study.identity ?? []).filter((a) => chosen.has(a.sessionId)),
-      );
+      const table = await identityTable(actor, rows, (f) => progress(0.05 + 0.8 * f));
       return {
         body: spec.format === "xlsx" ? await xlsxOf([table], { title: "MySelf identifying information", createdBy: actor.email }) : csvOf(table),
         rowCount: table.rows.length,
@@ -524,7 +627,7 @@ export const createExport = onCall({ ...callableOptions, memory: "2GiB", timeout
   const now = new Date();
   const { preview, rows, releases } = await buildPreview(spec, actor, now);
   const survey = exportSurvey(spec);
-  const describe = { study: actor.study, ...(survey ? { survey } : {}), kind: spec.kind, format: spec.format, scope: spec.scope, sessions: preview.sessionCount, filters: preview.filters, dateRange: preview.dateRange, includesFreeText: spec.includeFreeText, includesStudyCode: spec.includeStudyCode, identifiers: !spec.deidentified && isSensitive(spec), deidentified: spec.deidentified, includesAnswers: spec.includeAnswers, ...(spec.kind === "identifiers" ? { identifyingInformation: true, purpose: spec.identityPurpose ?? null, confirmed: spec.identityConfirmed } : {}), ...(spec.kind === "school_report" ? { school: spec.school, yearGroup: spec.yearGroup ?? null } : {}) };
+  const describe = { study: actor.study, ...(survey ? { survey } : {}), ...(spec.kind === "everything" ? { includesIdentity: spec.includeIdentity } : {}), kind: spec.kind, format: spec.format, scope: spec.scope, sessions: preview.sessionCount, filters: preview.filters, dateRange: preview.dateRange, includesFreeText: spec.includeFreeText, includesStudyCode: spec.includeStudyCode, identifiers: !spec.deidentified && isSensitive(spec), deidentified: spec.deidentified, includesAnswers: spec.includeAnswers, ...(carriesIdentity(spec) ? { identifyingInformation: true, purpose: spec.identityPurpose ?? null, confirmed: spec.identityConfirmed } : {}), ...(spec.kind === "school_report" ? { school: spec.school, yearGroup: spec.yearGroup ?? null } : {}) };
   if (!preview.allowed) {
     await audit({ action: "export.created", ...actorFields(actor), detail: { ...describe, refusal: preview.refusal }, outcome: "denied" });
     throw new HttpsError("permission-denied", preview.refusal ?? "not permitted");
@@ -550,7 +653,7 @@ export const createExport = onCall({ ...callableOptions, memory: "2GiB", timeout
     format: spec.format,
     scope: spec.scope,
     fileName: preview.fileName,
-    ...(spec.kind === "identifiers" ? { identity: { purpose: spec.identityPurpose ?? null, confirmed: spec.identityConfirmed } } : {}),
+    ...(carriesIdentity(spec) ? { identity: { purpose: spec.identityPurpose ?? null, confirmed: spec.identityConfirmed } } : {}),
     preview: { sessionCount: preview.sessionCount, dateRange: preview.dateRange, filters: preview.filters, versions: preview.versions.map((v) => v.version), includesFreeText: spec.includeFreeText, includesStudyCode: spec.includeStudyCode, deidentified: spec.deidentified },
     status: "running",
     progress: 0.02,
@@ -638,10 +741,12 @@ export const downloadExport = onRequest({ cors: ALLOWED_ORIGINS, memory: "512MiB
   const data = job.data() ?? {};
   if (!job.exists) return deny(404, "No such export.");
   // Identifying information is downloaded only by the administrator who made it, never by another.
-  if (data["kind"] === "identifiers" && data["requestedBy"] !== decoded.uid) return deny(403, "Identifying information can be downloaded only by the administrator who created it.");
+  // The identifying export, and an everything ZIP with it added (its job records the approval as `identity`).
+  const named = data["kind"] === "identifiers" || (data["kind"] === "everything" && data["identity"] != null);
+  if (named && data["requestedBy"] !== decoded.uid) return deny(403, "Identifying information can be downloaded only by the administrator who created it.");
   if (data["requestedBy"] !== decoded.uid && decision.role !== "owner") return deny(403, "Only the person who created an export (or an administrator) can download it.");
   const policy = await studyPolicy(study);
-  const needs = data["kind"] === "identifiers" ? "export.identity" : data["kind"] === "sessions" || data["kind"] === "session_report" ? "export.sessions" : "export.aggregate";
+  const needs = named ? "export.identity" : data["kind"] === "sessions" || data["kind"] === "everything" || data["kind"] === "session_report" ? "export.sessions" : "export.aggregate";
   if (!can(decision.role, needs, policy)) {
     return deny(403, "Your role no longer allows this export.");
   }
