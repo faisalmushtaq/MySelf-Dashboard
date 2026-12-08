@@ -22,6 +22,8 @@ test("a read-only reviewer sees data but cannot change reviews or export session
   // Reports: session-level export is not offered.
   await page.getByRole("link", { name: "Reports and exports" }).click();
   await expect(page.locator(".report-card", { hasText: "Session data" })).toContainText("Not available for your role");
+  // Nor everything at once: it carries free text and participant codes.
+  await expect(page.locator(".report-card", { has: page.getByRole("heading", { name: "Everything", exact: true }) })).toContainText("Not available for your role");
   // Participants: labels, never codes.
   await page.getByRole("link", { name: "Participants" }).click();
   await expect(page.getByText("Your role sees labels (P0001, P0002…) instead of participant codes.")).toBeVisible();

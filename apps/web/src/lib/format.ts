@@ -42,12 +42,14 @@ export function relative(iso: string | null | undefined, now = Date.now()): stri
   if (!Number.isFinite(t)) return "—";
   const s = Math.round((now - t) / 1000);
   if (Math.abs(s) < 45) return "just now";
+  // A time still to come (an export's expiry) reads "in 11 h", never "-11 h ago".
+  const span = (n: number, unit: string) => (n < 0 ? `in ${-n} ${unit}` : `${n} ${unit} ago`);
   const m = Math.round(s / 60);
-  if (Math.abs(m) < 60) return `${m} min ago`;
+  if (Math.abs(m) < 60) return span(m, "min");
   const h = Math.round(m / 60);
-  if (Math.abs(h) < 36) return `${h} h ago`;
+  if (Math.abs(h) < 36) return span(h, "h");
   const d = Math.round(h / 24);
-  return `${d} days ago`;
+  return span(d, "days");
 }
 
 export const int = (n: number | null | undefined) => (n === null || n === undefined ? "—" : n.toLocaleString("en-GB"));
