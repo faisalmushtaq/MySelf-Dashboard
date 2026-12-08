@@ -82,6 +82,12 @@ export default function Reports() {
   }, [me?.uid, all, can]);
 
   const cards: { kind: ExportKind; title: string; text: string; needs: "export.sessions" | "export.aggregate" }[] = [
+    {
+      kind: "everything",
+      title: "Everything",
+      text: "One ZIP of CSV files for every session: all answers (one row per session, and one row per answer), the codebook, scores, MyStory conversations, and researchers' flags and notes, all joined on session_id.",
+      needs: "export.sessions",
+    },
     { kind: "sessions", title: "Session data", text: "One row per session (or per answer), for the current filters, a selection, or everything. CSV, Excel, or JSON for administrators.", needs: "export.sessions" },
     { kind: "completeness_summary", title: "Completeness summary", text: "Headline figures, completion by section and version, most-missed questions, drop-off and the daily series. CSV, Excel or a formatted PDF.", needs: "export.aggregate" },
     { kind: "question_summary", title: "Question-level summary", text: "Every question in one survey version: eligible, shown, answered, skipped, invalid, rates and distributions.", needs: "export.aggregate" },
@@ -98,8 +104,8 @@ export default function Reports() {
       <PageHeader title="Reports and exports" description={<>Exports use the current filters ({periodLabel(filters)}) unless you choose all sessions or a selection.</>} />
       <Notice>
         Exports are generated on the server with your permissions, kept privately for {me?.policy?.exportRetentionHours ?? 24} hours, and every export and download is
-        recorded in the audit log. Names, dates of birth and study-code components are never exported. A single session's formatted PDF report is available from
-        that session.
+        recorded in the audit log. Names, dates of birth and home addresses are exported only by an administrator, after saying why and approving it. A single
+        session's formatted PDF report is available from that session.
       </Notice>
       <div className="report-cards">
         {cards.map((c) => (
@@ -108,7 +114,7 @@ export default function Reports() {
             <p>{c.text}</p>
             {can(c.needs) ? (
               <button type="button" className="btn btn-primary" onClick={() => setDialog(c.kind)}>
-                <Icon name="download" size={16} /> Export {c.title.toLowerCase()}
+                <Icon name="download" size={16} /> {c.kind === "everything" ? "Export everything" : `Export ${c.title.toLowerCase()}`}
               </button>
             ) : (
               <p className="hint">
@@ -165,7 +171,7 @@ export default function Reports() {
                         <span className="badge status-not_started"><Icon name="clock" size={13} /> Expired</span>
                       )}
                     </td>
-                    <td>{j.status === "ready" ? relative(j.expiresAt).replace(" ago", "") : "—"}</td>
+                    <td>{j.status === "ready" ? relative(j.expiresAt) : "—"}</td>
                     <td>
                       {j.status === "ready" ? (
                         <button
@@ -188,7 +194,7 @@ export default function Reports() {
           </div>
         ) : null}
       </section>
-      <ExportDialog open={dialog !== null} onClose={() => setDialog(null)} initial={{ kind: dialog ?? "completeness_summary", scope: "filtered", filters, sort, sessionIds: selected }} />
+      <ExportDialog open={dialog !== null} onClose={() => setDialog(null)} initial={{ kind: dialog ?? "completeness_summary", scope: dialog === "everything" ? "all" : "filtered", filters, sort, sessionIds: selected }} />
     </div>
   );
 }
