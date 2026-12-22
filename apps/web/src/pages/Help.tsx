@@ -110,7 +110,7 @@ export function HelpContent() {
         <p>
           The Participants page joins sittings into participants by the survey&apos;s participant code (the secret code up to survey version 7.3.0; from 8.0.0 an ID made from name and date of birth), exactly as the survey&apos;s own export does, and numbers
           each participant&apos;s sittings as waves. It lists what the linkage could not settle: sittings held back (for example an incomplete secret code, or a missing name or date of birth),
-          codes two children share (almost always twins) and sittings less than a day apart. Codes are corrected and twins separated in the survey&apos;s
+          codes that look to belong to more than one young person (twins sharing a secret code, or two people with the same name and date of birth whose sittings overlap in time or fall at two sites on one day) and sittings less than a day apart. Codes are corrected and twins separated in the survey&apos;s
           researcher tool (Linkage tab); the dashboard never changes a link. Read-only reviewers see labels (P0001…) instead of codes.
         </p>
         <p>

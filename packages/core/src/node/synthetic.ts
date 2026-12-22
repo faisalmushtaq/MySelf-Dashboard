@@ -555,7 +555,7 @@ export function generateDemoSittings(options: GenerateOptions = {}): DemoSitting
   const names = ["Alex", "Sam", "Jordan", "Riley", "Casey", "Morgan", "Taylor", "Jamie", "Robin", "Charlie"];
   const children: Child[] = [];
   // The twin's sibling: the last child to finish a sitting, and when they sat.
-  let lastComplete: { child: Child; start: number; release: ReleaseIndex } | null = null;
+  let lastComplete: { child: Child; start: number; release: ReleaseIndex; site: string } | null = null;
   const TWIN = 31;
   const childFor = (i: number): Child => {
     if (i >= 24 && i % 6 === 0 && children.length > 4) return children[(i * 7) % Math.min(children.length, 20)]!;
@@ -585,7 +585,8 @@ export function generateDemoSittings(options: GenerateOptions = {}): DemoSitting
     // Twins sit together: same school visit, twenty minutes apart, same version.
     if (i === TWIN && lastComplete) start = lastComplete.start + 20 * 60_000;
     const release = i === TWIN && lastComplete ? lastComplete.release : [...releases].reverse().find((r) => Date.parse(r.publishedAt) <= start) ?? releases[0]!;
-    const site = sites[i % sites.length]!;
+    // Twins sit at the same school visit, so the same site (survey D-111 flags one ID at two sites in a day).
+    const site = i === TWIN && lastComplete ? lastComplete.site : sites[i % sites.length]!;
     const code = scenario === "test" ? `TST${String(1 + i).padStart(4, "0")}` : `${site}${String(1000 + i).padStart(4, "0")}`;
     const sessionId = ulid(start, rnd);
 
@@ -649,7 +650,7 @@ export function generateDemoSittings(options: GenerateOptions = {}): DemoSitting
     }
 
     const w = walk(release, start, rnd, opts);
-    if (scenario === "complete" && opts.child && !opts.child.incomplete) lastComplete = { child: opts.child, start, release };
+    if (scenario === "complete" && opts.child && !opts.child.incomplete) lastComplete = { child: opts.child, start, release, site };
     const events = w.events;
     let t = w.end;
     let mono = w.mono;

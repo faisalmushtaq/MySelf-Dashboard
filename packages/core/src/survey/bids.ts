@@ -242,7 +242,7 @@ export function buildDashboardBids(input: BidsExportInput): BidsExportResult {
       ? [
           "## Unresolved code collisions",
           "",
-          `${collisions.length} participant code(s) appear to belong to more than one child — almost always twins, whose secret-code answers are identical (from survey version 8.0.0 twins have separate IDs). Until a study owner assigns one of them a distinct code, their sittings are filed under one participant and **any analysis of those rows is wrong**. ${input.identifiers ? `Codes: ${collisions.map((c) => c.participantId).join(", ")}.` : ""}`,
+          `${collisions.length} participant code(s) appear to belong to more than one young person: twins sharing a secret code (up to survey version 7.3.0), or, from 8.0.0, two people with the same first name, last name and date of birth, found because one person could not have given their sittings (answered at the same time, or at two sites on the same day). Until a study owner separates them, or confirms they are one person, their sittings are filed under one participant and **any analysis of those rows is wrong**. ${input.identifiers ? `Codes: ${collisions.map((c) => `${c.participantId} (${c.reasons.join(", ")})`).join("; ")}.` : ""}`,
           "",
         ]
       : []),

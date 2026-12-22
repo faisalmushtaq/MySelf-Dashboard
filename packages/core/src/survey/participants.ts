@@ -105,6 +105,6 @@ export function participantsOverview(
     },
     participants,
     heldBack,
-    sharedCodes: study.collisions.map((c) => ({ code: show(c.participantId), sessionIds: c.sessionIds })),
+    sharedCodes: study.collisions.map((c) => ({ code: show(c.participantId), sessionIds: c.sessionIds, reasons: c.reasons })),
   };
 }

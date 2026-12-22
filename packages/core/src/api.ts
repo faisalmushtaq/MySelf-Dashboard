@@ -427,8 +427,13 @@ export interface ParticipantsResponse {
   };
   participants: ParticipantView[];
   heldBack: HeldBackSittingView[];
-  /** Codes two children appear to share (almost always twins). Names never leave the server. */
-  sharedCodes: { code: string; sessionIds: string[] }[];
+  /**
+   * Codes that look to be shared by more than one young person, and why: two
+   * names under one secret code (twins), or, from survey 8.0.0, sittings one
+   * person could not have given (two people with the same name and date of
+   * birth, survey D-111). Names never leave the server.
+   */
+  sharedCodes: { code: string; sessionIds: string[]; reasons: ("different_names" | "overlapping_sittings" | "different_sites_same_day")[] }[];
 }
 
 // ── scores ────────────────────────────────────────────────────────────────
