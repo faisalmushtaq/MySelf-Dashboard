@@ -26,7 +26,8 @@ export interface Excluded {
 export interface StudyDataset {
   dataset: Dataset;
   excluded: Excluded[];
-  collisions: { participantId: string; sessionIds: string[] }[];
+  /** IDs that look to hold more than one person, and why (survey D-38, D-111). */
+  collisions: { participantId: string; sessionIds: string[]; reasons: ClashReason[] }[];
   warnings: string[];
   /**
    * School year at each sitting, from the date of birth given in it. Only the
@@ -124,7 +125,7 @@ export function deriveStudyDataset(input: {
     nameSightings = result.nameSightings;
     excluded.push(...result.rejected);
     warnings.push(...result.warnings);
-    collisions = result.collisions.map((c) => ({ participantId: c.participantId, sessionIds: [...c.sessions] }));
+    collisions = result.collisions.map((c) => ({ participantId: c.participantId, sessionIds: [...c.sessions], reasons: [...c.reasons] }));
     for (const id of result.identity) {
       if (input.keepIdentity) identity.push({ sessionId: id.sessionId, participantId: id.participantId, variable: id.variable, value: id.value });
       if (id.variable !== "dob") continue;

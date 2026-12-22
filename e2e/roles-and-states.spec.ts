@@ -49,7 +49,7 @@ test("a researcher follows participants across waves and sees what the linkage c
   await page.getByRole("link", { name: "Participants" }).click();
   await expect(page.getByRole("heading", { name: "Participants", level: 1 })).toBeVisible();
   // The twins sharing a code are called out, and held-back sittings are listed.
-  await expect(page.getByText("One code is shared by more than one child — almost certainly twins.")).toBeVisible();
+  await expect(page.getByText("One code looks to be shared by more than one young person.")).toBeVisible();
   await expect(page.getByText(/Held-back sittings \(\d+\)/)).toBeVisible();
   // Participants followed up at a second wave, and their sittings.
   await page.getByLabel("Waves").selectOption("several");

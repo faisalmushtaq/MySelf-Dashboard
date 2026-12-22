@@ -389,6 +389,8 @@ describe("the Participants page", () => {
 
   it("flags the code two children share, and their sittings a day apart", () => {
     expect(shown.sharedCodes).toHaveLength(1);
+    // Twins under one secret code, sitting twenty minutes apart: two names, not overlapping sittings (survey D-111).
+    expect(shown.sharedCodes[0]!.reasons).toEqual(["different_names"]);
     const twin = shown.participants.find((p) => p.code === shown.sharedCodes[0]!.code)!;
     expect(twin.attention).toEqual(expect.arrayContaining(["shared_code", "same_day"]));
     expect(shown.totals.sameDay).toBeGreaterThanOrEqual(1);

@@ -1,4 +1,4 @@
-// Vendored from faisalmushtaq/MySelf@4ae132d packages/scoring/src/definitions.ts — do not edit.
+// Vendored from faisalmushtaq/MySelf@2ed381b packages/scoring/src/definitions.ts — do not edit.
 // Only package imports are rewritten to relative paths; scripts/check-vendored.mjs
 // fails CI if the survey's copy changes. Re-vendor with scripts/vendor-survey.mjs.
 import type { z } from "zod";
@@ -205,6 +205,79 @@ export const scorePhq4: ScoringInput = {
   verified: false,
 };
 
+/** Grit-S (D-103), as Duckworth's sheet scores it. Codes run 1 = very much
+ * like me … 5 = not like me at all. Items 2, 4, 7 and 8 score 5 for "very much
+ * like me", so their codes are reversed (6 − code); items 1, 3, 5 and 6 score
+ * the code as it is. Grit is the mean of all eight, 1 (not at all gritty) to 5
+ * (extremely gritty). The two subscale means are Duckworth & Quinn's (2009)
+ * factors. */
+export const scoreGritS: ScoringInput = {
+  key: "score.grit_s",
+  version: "1.0.0",
+  instrument: "grit_s",
+  instrumentVersion: "1.0",
+  steps: [
+    { op: "reverse", items: q([2, 4, 7, 8]), maxPlusMin: 6 },
+    { op: "mean", items: q([1, 2, 3, 4, 5, 6, 7, 8]), output: "grit", minValid: 8 },
+    { op: "mean", items: q([1, 3, 5, 6]), output: "consistency_of_interest", minValid: 4 },
+    { op: "mean", items: q([2, 4, 7, 8]), output: "perseverance_of_effort", minValid: 4 },
+  ],
+  provenance:
+    "Duckworth's Short Grit Scale sheet: items 2, 4, 7, 8 score 5 (very much like me) to 1 (not like me at all); items 1, 3, 5, 6 score 1 to 5; 'Add up all the points and divide by 8', 1 = not at all gritty to 5 = extremely gritty. Subscales (consistency of interest 1, 3, 5, 6; perseverance of effort 2, 4, 7, 8) from Duckworth & Quinn (2009).",
+  verified: false,
+};
+
+/** ASRS-5 (D-104): PROVISIONAL, NOT the published score. Ustun et al. (2017)
+ * built the scale with "optimal integer weights" (RiskSLIM), so the screening
+ * score weights each answer by question; those weights and the cut-point are
+ * still to be taken from the paper or the Harvard/NYU scoring sheet. Until
+ * then, only the plain 0-24 total of the six answers. */
+export const scoreAsrs5: ScoringInput = {
+  key: "score.asrs5",
+  version: "1.0.0",
+  instrument: "asrs5",
+  instrumentVersion: "1.0",
+  steps: [{ op: "sum", items: q([1, 2, 3, 4, 5, 6]), output: "total", minValid: 6 }],
+  provenance: "Provisional plain total (0-24), not the published weighted score: Ustun et al. (2017) use item-specific integer weights (RiskSLIM). Replace with the published weights and cut-point before use.",
+  verified: false,
+};
+
+/** DAFI (D-110): every subscale is the mean of its items, coded 0-4, as the
+ * DIORA user guide says ("added up and divided by the number of items"). The
+ * guide does not say what to do with a missing answer, so a subscale needs all
+ * of its items. */
+export const scoreDafiActivity: ScoringInput = {
+  key: "score.dafi_activity",
+  version: "1.0.0",
+  instrument: "dafi_activity",
+  instrumentVersion: "1.0",
+  steps: [
+    { op: "mean", items: q([3, 4, 8, 12, 13, 19, 20]), output: "risky_content", minValid: 7 },
+    { op: "mean", items: q([9, 11, 17, 18]), output: "risky_interactions", minValid: 4 },
+    { op: "mean", items: q([1, 10, 14]), output: "leisure_activities", minValid: 3 },
+    { op: "mean", items: q([2, 5, 7]), output: "social_engagement", minValid: 3 },
+    { op: "mean", items: q([6, 15, 16]), output: "social_comparisons", minValid: 3 },
+  ],
+  provenance:
+    "DAFI user guide (DIORA, November 2024), 'My online activity': five subscales, each the sum of its items (0 = never … 4 = at least every day) divided by the number of items. Risky content 3, 4, 8, 12, 13, 19, 20; risky interactions 9, 11, 17, 18; leisure activities 1, 10, 14; social engagement 2, 5, 7; social comparisons 6, 15, 16. No rule for missing answers is given, so all items are required.",
+  verified: false,
+};
+
+export const scoreDafiFeelings: ScoringInput = {
+  key: "score.dafi_feelings",
+  version: "1.0.0",
+  instrument: "dafi_feelings",
+  instrumentVersion: "1.0",
+  steps: [
+    { op: "mean", items: q([1, 2, 3, 6, 8, 9, 13, 15, 17, 19, 21, 23]), output: "positive_reactions", minValid: 12 },
+    { op: "mean", items: q([5, 7, 10, 11, 12, 16, 20]), output: "negative_self_reactions", minValid: 7 },
+    { op: "mean", items: q([4, 14, 18, 22, 24]), output: "negative_stress_reactions", minValid: 5 },
+  ],
+  provenance:
+    "DAFI user guide (DIORA, November 2024), 'How it made me feel': three subscales, each the mean of its items coded 0-4. Positive 1, 2, 3, 6, 8, 9, 13, 15, 17, 19, 21, 23; negative self 5, 7, 10, 11, 12, 16, 20; negative stress 4, 14, 18, 22, 24. The guide's bullet list says '5 items' for stress but lists only 4, 14, 18, 24, and says the section has 20 items (it has 24); its table puts Upset (22) in stress, which makes five, so the table is followed. To confirm with DIORA.",
+  verified: false,
+};
+
 export const allScoring: ScoringInput[] = [
   scoreSdq25S,
   scoreSdq25S18,
@@ -214,4 +287,8 @@ export const allScoring: ScoringInput[] = [
   scoreBisbas12,
   scoreEhiSf,
   scorePhq4,
+  scoreGritS,
+  scoreAsrs5,
+  scoreDafiActivity,
+  scoreDafiFeelings,
 ];

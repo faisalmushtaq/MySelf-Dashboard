@@ -455,6 +455,11 @@ CI (`.github/workflows/ci.yml`) runs all of these on every push.
   different versions are not detected automatically; the Participants page's
   "two sittings within a day" check catches the common case (twins sitting
   together), and the survey's Linkage tab is where they are separated.
+- Two different young people with the same first name, last name and date of
+  birth get one ID (from 8.0.0). The survey's ingest (survey D-111) flags an ID
+  whose own sittings overlap in time or fall at two sites on the same day; the
+  Participants page lists it with the reason. It is resolved in the survey's
+  researcher tool: "Separate them", or "They're the same person".
 - The Participants page and exports read every sitting to link them (cached for
   five minutes); "Re-link now" forces a fresh read.
 - Browser tests run Chromium only here; WebKit/Firefox should be added to CI.

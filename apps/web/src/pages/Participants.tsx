@@ -27,6 +27,15 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
  * Codes never go into the address bar or browser storage; the search box is
  * plain component state.
  */
+/** Why a code was flagged, in a few words (survey D-111). */
+function clashWhy(reasons: readonly string[]): string {
+  const parts: string[] = [];
+  if (reasons.includes("different_names")) parts.push("two different names");
+  if (reasons.includes("overlapping_sittings")) parts.push("two sittings answered at the same time");
+  if (reasons.includes("different_sites_same_day")) parts.push("sittings at two sites on the same day");
+  return parts.join(", ") || "more than one person";
+}
+
 export default function Participants() {
   const [fresh, setFresh] = useState(0);
   // The survey filter alone applies here (docs/12 §12.6): participants with a sitting in that survey.
@@ -99,13 +108,13 @@ export default function Participants() {
               <Icon name="alert" size={18} />
               <div>
                 <strong>
-                  {data.sharedCodes.length === 1 ? "One code is" : `${data.sharedCodes.length} codes are`} shared by more than one child — almost certainly twins.
+                  {data.sharedCodes.length === 1 ? "One code looks" : `${data.sharedCodes.length} codes look`} to be shared by more than one young person.
                 </strong>{" "}
-                Until they are separated, their answers count as one person&apos;s. Separate them in the survey&apos;s researcher tool (Linkage tab), where the names are.
+                Twins can share a secret code (up to survey 7.3.0), and two people with the same first name, last name and date of birth share an ID. Until it is resolved, their answers count as one person&apos;s. In the survey&apos;s researcher tool, where the names are, separate them, or confirm they are the same person.
                 <ul className="tight">
                   {data.sharedCodes.map((c) => (
                     <li key={c.code}>
-                      <code>{c.code}</code> — {plural(c.sessionIds.length, "sitting")}:{" "}
+                      <code>{c.code}</code> — {clashWhy(c.reasons)}; {plural(c.sessionIds.length, "sitting")}:{" "}
                       {c.sessionIds.map((id, i) => (
                         <Fragment key={id}>
                           {i ? ", " : ""}
