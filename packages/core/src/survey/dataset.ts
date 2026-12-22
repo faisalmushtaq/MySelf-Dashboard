@@ -1,5 +1,5 @@
 import { releaseManifest, type ReleaseManifest } from "../vendor/myself/schema/index.js";
-import { ingest, type DeviceSession } from "../vendor/myself/store/ingest.js";
+import { ingest, type ClashReason, type DeviceSession } from "../vendor/myself/store/ingest.js";
 import { emptyDataset, type Dataset } from "../vendor/myself/store/dataset.js";
 import type { Sitting } from "../types.js";
 import { schoolYearOn } from "../scoring/groups.js";
